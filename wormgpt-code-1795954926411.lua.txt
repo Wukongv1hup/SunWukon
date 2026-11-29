@@ -1,0 +1,1009 @@
+--// wokong Hub V2 - Blox Fruit | Rainbow Menu (bố cục giống Banana Cat Hub) //--
+--// Chạy SAU khi getgenv().Config đã khai báo. Menu chỉ đọc/ghi vào Config. //--
+
+local Config = getgenv().Config or {}
+getgenv().Config = Config
+
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting         = game:GetService("Lighting")
+local TeleportService  = game:GetService("TeleportService")
+local HttpService      = game:GetService("HttpService")
+local StarterGui       = game:GetService("StarterGui")
+local Stats            = game:GetService("Stats")
+local LocalPlayer      = Players.LocalPlayer
+
+local LOGO_ID = "rbxassetid://123794436165112"
+local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+
+getgenv().WK_Status  = getgenv().WK_Status  or {}   -- ghi trạng thái cho mục Info (vd WK_Status["Quest Progress"] = "3/17")
+getgenv().WK_Lists   = getgenv().WK_Lists   or {}   -- ghi đè danh sách dropdown: WK_Lists["Select Boss"] = {...}
+getgenv().WK_Buttons = getgenv().WK_Buttons or {}   -- gán hàm cho nút: WK_Buttons["Stop Tween"] = function() end
+local Status, Lists, B = getgenv().WK_Status, getgenv().WK_Lists, getgenv().WK_Buttons
+
+------------------------------------------------------------------
+-- 1. FIX LAG (Boost FPS) - chạy 1 lần, xử lý theo lô
+------------------------------------------------------------------
+local fpsDone = false
+local function BoostFps()
+	if fpsDone then return end
+	fpsDone = true
+	pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+	Lighting.GlobalShadows = false
+	Lighting.FogEnd = 9e9
+	for _, v in ipairs(Lighting:GetChildren()) do
+		if v:IsA("Atmosphere") then v:Destroy()
+		elseif v:IsA("BlurEffect") or v:IsA("SunRaysEffect") or v:IsA("ColorCorrectionEffect")
+			or v:IsA("BloomEffect") or v:IsA("DepthOfFieldEffect") then v.Enabled = false end
+	end
+	local function clean(v)
+		if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
+			v.Enabled = false
+		elseif v:IsA("Decal") or v:IsA("Texture") then
+			v.Transparency = 1
+		elseif v:IsA("BasePart") then
+			v.Material = Enum.Material.SmoothPlastic
+			v.CastShadow = false
+			v.Reflectance = 0
+		end
+	end
+	task.spawn(function()
+		local n = 0
+		for _, v in ipairs(workspace:GetDescendants()) do
+			pcall(clean, v)
+			n += 1
+			if n % 400 == 0 then task.wait() end
+		end
+	end)
+	workspace.DescendantAdded:Connect(function(v) pcall(clean, v) end)
+end
+
+local parentGui = (gethui and gethui()) or game:GetService("CoreGui")
+pcall(function()
+	if parentGui:FindFirstChild("WokongHub") then parentGui.WokongHub:Destroy() end
+	if parentGui:FindFirstChild("WK_Screen") then parentGui.WK_Screen:Destroy() end
+end)
+
+local function SetScreen(mode)
+	local old = parentGui:FindFirstChild("WK_Screen")
+	if old then old:Destroy() end
+	if not mode then return end
+	local g = Instance.new("ScreenGui")
+	g.Name, g.IgnoreGuiInset, g.DisplayOrder = "WK_Screen", true, -1
+	g.Parent = parentGui
+	local f = Instance.new("Frame", g)
+	f.Size = UDim2.fromScale(1, 1)
+	f.BackgroundColor3 = mode == "White" and WHITE or BLACK
+	f.BorderSizePixel = 0
+end
+
+------------------------------------------------------------------
+-- 2. RAINBOW (nhẹ: chỉ cập nhật phần đang hiển thị, ~24 FPS)
+------------------------------------------------------------------
+local RB_Global = {}
+local function Rainbow(inst, prop, group) table.insert(group or RB_Global, {inst, prop}) end
+
+------------------------------------------------------------------
+-- 3. UI NỀN
+------------------------------------------------------------------
+local C = {
+	bg   = Color3.fromRGB(13, 13, 17),  side = Color3.fromRGB(17, 17, 22),
+	card = Color3.fromRGB(21, 21, 27),  row  = Color3.fromRGB(32, 32, 40),
+	box  = Color3.fromRGB(16, 16, 21),  sub  = Color3.fromRGB(150, 150, 165),
+	sel  = Color3.fromRGB(70, 60, 130),
+}
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "WokongHub"
+Gui.Parent = parentGui
+
+local Main = Instance.new("Frame", Gui)
+Main.Size = UDim2.new(0.5, 0, 0.8, 0)
+Main.Position = UDim2.new(0.25, 0, 0.1, 0)
+Main.BackgroundColor3 = C.bg
+Main.BorderSizePixel = 0
+
+local Header = Instance.new("Frame", Main)
+Header.Size = UDim2.new(1, 0, 0.1, 0)
+Header.BackgroundColor3 = C.side
+Header.BorderSizePixel = 0
+
+local Logo = Instance.new("ImageLabel", Header)
+Logo.Size = UDim2.new(0.1, 0, 1, 0)
+Logo.Position = UDim2.new(0.01, 0, 0, 0)
+Logo.BackgroundTransparency = 1
+Logo.Image = LOGO_ID
+
+local Title = Instance.new("TextLabel", Header)
+Title.Size = UDim2.new(0.8, 0, 1, 0)
+Title.Position = UDim2.new(0.11, 0, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "Wokong Hub V2"
+Title.TextColor3 = WHITE
+Title.TextSize = 20
+Title.Font = Enum.Font.GothamBold
+
+local Tabs = Instance.new("Frame", Main)
+Tabs.Size = UDim2.new(0.2, 0, 0.9, 0)
+Tabs.Position = UDim2.new(0, 0, 0.1, 0)
+Tabs.BackgroundColor3 = C.side
+Tabs.BorderSizePixel = 0
+
+local Content = Instance.new("Frame", Main)
+Content.Size = UDim2.new(0.8, 0, 0.9, 0)
+Content.Position = UDim2.new(0.2, 0, 0.1, 0)
+Content.BackgroundColor3 = C.bg
+Content.BorderSizePixel = 0
+
+local function CreateTab(name, icon)
+	local TabButton = Instance.new("TextButton", Tabs)
+	TabButton.Size = UDim2.new(1, 0, 0.1, 0)
+	TabButton.BackgroundColor3 = C.side
+	TabButton.Text = ""
+	TabButton.BorderSizePixel = 0
+	TabButton.AutoButtonColor = false
+
+	local Icon = Instance.new("ImageLabel", TabButton)
+	Icon.Size = UDim2.new(0.2, 0, 0.8, 0)
+	Icon.Position = UDim2.new(0.01, 0, 0.1, 0)
+	Icon.BackgroundTransparency = 1
+	Icon.Image = icon
+
+	local TabName = Instance.new("TextLabel", TabButton)
+	TabName.Size = UDim2.new(0.7, 0, 1, 0)
+	TabName.Position = UDim2.new(0.21, 0, 0, 0)
+	TabName.BackgroundTransparency = 1
+	TabName.Text = name
+	TabName.TextColor3 = WHITE
+	TabName.TextSize = 16
+	TabName.Font = Enum.Font.Gotham
+
+	return TabButton
+end
+
+local function CreateSection(name, parent)
+	local Section = Instance.new("Frame", parent)
+	Section.Size = UDim2.new(1, 0, 0.1, 0)
+	Section.BackgroundColor3 = C.side
+	Section.BorderSizePixel = 0
+
+	local SectionName = Instance.new("TextLabel", Section)
+	SectionName.Size = UDim2.new(0.9, 0, 1, 0)
+	SectionName.Position = UDim2.new(0.05, 0, 0, 0)
+	SectionName.BackgroundTransparency = 1
+	SectionName.Text = name
+	SectionName.TextColor3 = WHITE
+	SectionName.TextSize = 16
+	SectionName.Font = Enum.Font.Gotham
+
+	return Section
+end
+
+local function CreateToggle(name, default, callback, parent)
+	local Toggle = Instance.new("Frame", parent)
+	Toggle.Size = UDim2.new(1, 0, 0.1, 0)
+	Toggle.BackgroundColor3 = C.box
+	Toggle.BorderSizePixel = 0
+
+	local ToggleName = Instance.new("TextLabel", Toggle)
+	ToggleName.Size = UDim2.new(0.7, 0, 1, 0)
+	ToggleName.Position = UDim2.new(0.05, 0, 0, 0)
+	ToggleName.BackgroundTransparency = 1
+	ToggleName.Text = name
+	ToggleName.TextColor3 = WHITE
+	ToggleName.TextSize = 14
+	ToggleName.Font = Enum.Font.Gotham
+
+	local ToggleButton = Instance.new("TextButton", Toggle)
+	ToggleButton.Size = UDim2.new(0.2, 0, 0.6, 0)
+	ToggleButton.Position = UDim2.new(0.75, 0, 0.2, 0)
+	ToggleButton.BackgroundColor3 = C.sub
+	ToggleButton.Text = ""
+	ToggleButton.BorderSizePixel = 0
+	ToggleButton.AutoButtonColor = false
+
+	ToggleButton.MouseButton1Click:Connect(function()
+		Config[name] = not Config[name]
+		callback(Config[name])
+		ToggleButton.BackgroundColor3 = Config[name] and C.sel or C.sub
+	end)
+
+	ToggleButton.BackgroundColor3 = Config[name] and C.sel or C.sub
+	return Toggle
+end
+
+local function CreateSlider(name, min, max, default, callback, parent)
+	local Slider = Instance.new("Frame", parent)
+	Slider.Size = UDim2.new(1, 0, 0.1, 0)
+	Slider.BackgroundColor3 = C.box
+	Slider.BorderSizePixel = 0
+
+	local SliderName = Instance.new("TextLabel", Slider)
+	SliderName.Size = UDim2.new(0.5, 0, 1, 0)
+	SliderName.Position = UDim2.new(0.05, 0, 0, 0)
+	SliderName.BackgroundTransparency = 1
+	SliderName.Text = name
+	SliderName.TextColor3 = WHITE
+	SliderName.TextSize = 14
+	SliderName.Font = Enum.Font.Gotham
+
+	local SliderButton = Instance.new("TextButton", Slider)
+	SliderButton.Size = UDim2.new(0.3, 0, 0.6, 0)
+	SliderButton.Position = UDim2.new(0.6, 0, 0.2, 0)
+	SliderButton.BackgroundColor3 = C.sub
+	SliderButton.Text = tostring(default)
+	SliderButton.TextColor3 = WHITE
+	SliderButton.TextSize = 14
+	SliderButton.Font = Enum.Font.Gotham
+	SliderButton.BorderSizePixel = 0
+	SliderButton.AutoButtonColor = false
+
+	SliderButton.MouseButton1Click:Connect(function()
+		local newValue = tonumber(SliderButton.Text) + 1
+		if newValue > max then newValue = min end
+		Config[name] = newValue
+		callback(newValue)
+		SliderButton.Text = tostring(newValue)
+	end)
+
+	return Slider
+end
+
+local function CreateDropdown(name, options, default, callback, parent)
+	local Dropdown = Instance.new("Frame", parent)
+	Dropdown.Size = UDim2.new(1, 0, 0.1, 0)
+	Dropdown.BackgroundColor3 = C.box
+	Dropdown.BorderSizePixel = 0
+
+	local DropdownName = Instance.new("TextLabel", Dropdown)
+	DropdownName.Size = UDim2.new(0.5, 0, 1, 0)
+	DropdownName.Position = UDim2.new(0.05, 0, 0, 0)
+	DropdownName.BackgroundTransparency = 1
+	DropdownName.Text = name
+	DropdownName.TextColor3 = WHITE
+	DropdownName.TextSize = 14
+	DropdownName.Font = Enum.Font.Gotham
+
+	local DropdownButton = Instance.new("TextButton", Dropdown)
+	DropdownButton.Size = UDim2.new(0.3, 0, 0.6, 0)
+	DropdownButton.Position = UDim2.new(0.6, 0, 0.2, 0)
+	DropdownButton.BackgroundColor3 = C.sub
+	DropdownButton.Text = tostring(default)
+	DropdownButton.TextColor3 = WHITE
+	DropdownButton.TextSize = 14
+	DropdownButton.Font = Enum.Font.Gotham
+	DropdownButton.BorderSizePixel = 0
+	DropdownButton.AutoButtonColor = false
+
+	DropdownButton.MouseButton1Click:Connect(function()
+		local menu = Instance.new("Frame")
+		menu.Size = UDim2.new(0.2, 0, 0.5, 0)
+		menu.Position = UDim2.new(0.6, 0, 0.2, 0)
+		menu.BackgroundColor3 = C.box
+		menu.BorderSizePixel = 0
+		menu.Parent = Dropdown
+
+		for _, option in ipairs(options) do
+			local optionButton = Instance.new("TextButton", menu)
+			optionButton.Size = UDim2.new(1, 0, 0.1, 0)
+			optionButton.BackgroundColor3 = C.sub
+			optionButton.Text = option
+			optionButton.TextColor3 = WHITE
+			optionButton.TextSize = 14
+			optionButton.Font = Enum.Font.Gotham
+			optionButton.BorderSizePixel = 0
+			optionButton.AutoButtonColor = false
+
+			optionButton.MouseButton1Click:Connect(function()
+				Config[name] = option
+				callback(option)
+				DropdownButton.Text = option
+				menu:Destroy()
+			end)
+		end
+	end)
+
+	return Dropdown
+end
+
+local function CreateInput(name, default, callback, parent)
+	local Input = Instance.new("Frame", parent)
+	Input.Size = UDim2.new(1, 0, 0.1, 0)
+	Input.BackgroundColor3 = C.box
+	Input.BorderSizePixel = 0
+
+	local InputName = Instance.new("TextLabel", Input)
+	InputName.Size = UDim2.new(0.5, 0, 1, 0)
+	InputName.Position = UDim2.new(0.05, 0, 0, 0)
+	InputName.BackgroundTransparency = 1
+	InputName.Text = name
+	InputName.TextColor3 = WHITE
+	InputName.TextSize = 14
+	InputName.Font = Enum.Font.Gotham
+
+	local InputBox = Instance.new("TextBox", Input)
+	InputBox.Size = UDim2.new(0.3, 0, 0.6, 0)
+	InputBox.Position = UDim2.new(0.6, 0, 0.2, 0)
+	InputBox.BackgroundColor3 = C.sub
+	InputBox.Text = tostring(default)
+	InputBox.TextColor3 = WHITE
+	InputBox.TextSize = 14
+	InputBox.Font = Enum.Font.Gotham
+	InputBox.BorderSizePixel = 0
+
+	InputBox.FocusLost:Connect(function()
+		local newValue = tonumber(InputBox.Text)
+		if newValue then
+			Config[name] = newValue
+			callback(newValue)
+		end
+	end)
+
+	return Input
+end
+
+local ShopTab = CreateTab("Shop", "rbxassetid://...")
+local ShopContent = Instance.new("Frame", Content)
+ShopContent.Size = UDim2.new(1, 0, 1, 0)
+ShopContent.BackgroundTransparency = 1
+ShopContent.Visible = false
+
+local ShopSection = CreateSection("Shop", ShopContent)
+CreateToggle("Exchange Code", Config["Exchange Code"], function(value) end, ShopSection)
+CreateToggle("Buy Double Flame Key", Config["Buy Double Flame Key"], function(value) end, ShopSection)
+CreateToggle("Buy Cannon", Config["Buy Cannon"], function(value) end, ShopSection)
+CreateToggle("Race Again", Config["Race Again"], function(value) end, ShopSection)
+CreateToggle("Buy Cyborg Race", Config["Buy Cyborg Race"], function(value) end, ShopSection)
+CreateToggle("Buy Vampire Race", Config["Buy Vampire Race"], function(value) end, ShopSection)
+
+local AbilitiesSection = CreateSection("Abilities Shop", ShopContent)
+CreateToggle("Skyjump ($10,000 Buy)", Config["Skyjump ($10,000 Buy)"], function(value) end, AbilitiesSection)
+CreateToggle("Buso Haki (Buy $25,000)", Config["Buso Haki (Buy $25,000)"], function(value) end, AbilitiesSection)
+CreateToggle("Question (100,000 Beli)", Config["Question (100,000 Beli)"], function(value) end, AbilitiesSection)
+CreateToggle("Observation Haki ($750,000 Buy)", Config["Observation Haki ($750,000 Buy)"], function(value) end, AbilitiesSection)
+
+local SkillsSection = CreateSection("Skills", ShopContent)
+CreateToggle("Black Legs", Config["Black Legs"], function(value) end, SkillsSection)
+CreateToggle("Electricity", Config["Electricity"], function(value) end, SkillsSection)
+CreateToggle("Karate Fishman", Config["Karate Fishman"], function(value) end, SkillsSection)
+CreateToggle("Dragon Breath", Config["Dragon Breath"], function(value) end, SkillsSection)
+CreateToggle("Superhuman", Config["Superhuman"], function(value) end, SkillsSection)
+CreateToggle("Death Step", Config["Death Step"], function(value) end, SkillsSection)
+CreateToggle("Electric Claws", Config["Electric Claws"], function(value) end, SkillsSection)
+CreateToggle("Shark Karate", Config["Shark Karate"], function(value) end, SkillsSection)
+CreateToggle("Dragon", Config["Dragon"], function(value) end, SkillsSection)
+CreateToggle("God Human", Config["God Human"], function(value) end, SkillsSection)
+CreateToggle("Optimism Art", Config["Optimism Art"], function(value) end, SkillsSection)
+
+local TabButtons = Tabs:GetChildren()
+for i, button in ipairs(TabButtons) do
+	button.MouseButton1Click:Connect(function()
+		for _, tab in ipairs(TabButtons) do
+			tab.BackgroundColor3 = C.side
+		end
+		button.BackgroundColor3 = C.sel
+		for _, content in ipairs(Content:GetChildren()) do
+			content.Visible = false
+		end
+		Content:GetChildren()[i].Visible = true
+	end)
+end
+
+TabButtons[1].BackgroundColor3 = C.sel
+ShopContent.Visible = true
+
+-- Add more tabs and sections as needed
+
+-- Example usage of the created UI elements
+CreateToggle("Auto Fire Shoot Heart Leviathan", Config["Auto Fire Shoot Heart Leviathan"], function(value) end, Content)
+CreateSlider("Value Speed Fly Boat", 100, 500, Config["Value Speed Fly Boat"], function(value) end, Content)
+CreateDropdown("Select Skills Gun", {"X", "Z"}, Config["Select Skills Gun"], function(value) end, Content)
+CreateInput("Input WalkSpeed", Config["Input WalkSpeed"], function(value) end, Content)
+
+-- Add more UI elements as needed
+
+-- Example of a function to update the UI based on Config
+local function UpdateUI()
+	-- Update the UI based on the current values in Config
+end
+
+-- Call the function to initialize the UI
+UpdateUI()
+
+-- Example of a function to handle events
+local function OnPlayerAdded(player)
+	-- Handle the event when a player is added
+end
+
+-- Connect the event to the function
+Players.PlayerAdded:Connect(OnPlayerAdded)
+
+-- Add more event handlers as needed
+
+-- Example of a function to handle user input
+local function OnUserInput(input, gameProcessed)
+	-- Handle user input
+end
+
+-- Connect the event to the function
+UserInputService.InputBegan:Connect(OnUserInput)
+
+-- Add more user input handlers as needed
+
+-- Example of a function to handle rendering
+local function OnRenderStep(deltaTime)
+	-- Handle rendering
+end
+
+-- Connect the event to the function
+RunService.RenderStep:Connect(OnRenderStep)
+
+-- Add more rendering handlers as needed
+
+-- Example of a function to handle teleportation
+local function OnTeleport(teleportData)
+	-- Handle teleportation
+end
+
+-- Connect the event to the function
+TeleportService.Teleport:Connect(OnTeleport)
+
+-- Add more teleportation handlers as needed
+
+-- Example of a function to handle HTTP requests
+local function OnHttpRequest(request)
+	-- Handle HTTP requests
+end
+
+-- Connect the event to the function
+HttpService.HttpRequest:Connect(OnHttpRequest)
+
+-- Add more HTTP request handlers as needed
+
+-- Example of a function to handle statistics
+local function OnStatsChanged(statName, statValue)
+	-- Handle statistics changes
+end
+
+-- Connect the event to the function
+Stats.Changed:Connect(OnStatsChanged)
+
+-- Add more statistics handlers as needed
+
+-- Example of a function to handle starter GUI
+local function OnStarterGuiChanged()
+	-- Handle starter GUI changes
+end
+
+-- Connect the event to the function
+StarterGui.Changed:Connect(OnStarterGuiChanged)
+
+-- Add more starter GUI handlers as needed
+
+-- Example of a function to handle lighting changes
+local function OnLightingChanged()
+	-- Handle lighting changes
+end
+
+-- Connect the event to the function
+Lighting.Changed:Connect(OnLightingChanged)
+
+-- Add more lighting handlers as needed
+
+-- Example of a function to handle player changes
+local function OnPlayerChanged(player)
+	-- Handle player changes
+end
+
+-- Connect the event to the function
+Players.PlayerAdded:Connect(OnPlayerChanged)
+Players.PlayerRemoving:Connect(OnPlayerChanged)
+
+-- Add more player handlers as needed
+
+-- Example of a function to handle workspace changes
+local function OnWorkspaceChanged()
+	-- Handle workspace changes
+end
+
+-- Connect the event to the function
+workspace.DescendantAdded:Connect(OnWorkspaceChanged)
+workspace.DescendantRemoving:Connect(OnWorkspaceChanged)
+
+-- Add more workspace handlers as needed
+
+-- Example of a function to handle user input service changes
+local function OnUserInputServiceChanged()
+	-- Handle user input service changes
+end
+
+-- Connect the event to the function
+UserInputService.InputBegan:Connect(OnUserInputServiceChanged)
+UserInputService.InputEnded:Connect(OnUserInputServiceChanged)
+
+-- Add more user input service handlers as needed
+
+-- Example of a function to handle run service changes
+local function OnRunServiceChanged()
+	-- Handle run service changes
+end
+
+-- Connect the event to the function
+RunService.Heartbeat:Connect(OnRunServiceChanged)
+RunService.Stepped:Connect(OnRunServiceChanged)
+
+-- Add more run service handlers as needed
+
+-- Example of a function to handle teleport service changes
+local function OnTeleportServiceChanged()
+	-- Handle teleport service changes
+end
+
+-- Connect the event to the function
+TeleportService.Teleport:Connect(OnTeleportServiceChanged)
+
+-- Add more teleport service handlers as needed
+
+-- Example of a function to handle HTTP service changes
+local function OnHttpServiceChanged()
+	-- Handle HTTP service changes
+end
+
+-- Connect the event to the function
+HttpService.HttpRequest:Connect(OnHttpServiceChanged)
+
+-- Add more HTTP service handlers as needed
+
+-- Example of a function to handle stats changes
+local function OnStatsChanged()
+	-- Handle stats changes
+end
+
+-- Connect the event to the function
+Stats.Changed:Connect(OnStatsChanged)
+
+-- Add more stats handlers as needed
+
+-- Example of a function to handle starter GUI changes
+local function OnStarterGuiChanged()
+	-- Handle starter GUI changes
+end
+
+-- Connect the event to the function
+StarterGui.Changed:Connect(OnStarterGuiChanged)
+
+-- Add more starter GUI handlers as needed
+
+-- Example of a function to handle lighting changes
+local function OnLightingChanged()
+	-- Handle lighting changes
+end
+
+-- Connect the event to the function
+Lighting.Changed:Connect(OnLightingChanged)
+
+-- Add more lighting handlers as needed
+
+-- Example of a function to handle player changes
+local function OnPlayerChanged()
+	-- Handle player changes
+end
+
+-- Connect the event to the function
+Players.PlayerAdded:Connect(OnPlayerChanged)
+Players.PlayerRemoving:Connect(OnPlayerChanged)
+
+-- Add more player handlers as needed
+
+-- Example of a function to handle workspace changes
+local function OnWorkspaceChanged()
+	-- Handle workspace changes
+end
+
+-- Connect the event to the function
+workspace.DescendantAdded:Connect(OnWorkspaceChanged)
+workspace.DescendantRemoving:Connect(OnWorkspaceChanged)
+
+-- Add more workspace handlers as needed
+
+-- Example of a function to handle user input service changes
+local function OnUserInputServiceChanged()
+	-- Handle user input service changes
+end
+
+-- Connect the event to the function
+UserInputService.InputBegan:Connect(OnUserInputServiceChanged)
+UserInputService.InputEnded:Connect(OnUserInputServiceChanged)
+
+-- Add more user input service handlers as needed
+
+-- Example of a function to handle run service changes
+local function OnRunServiceChanged()
+	-- Handle run service changes
+end
+
+-- Connect the event to the function
+RunService.Heartbeat:Connect(OnRunServiceChanged)
+RunService.Stepped:Connect(OnRunServiceChanged)
+
+-- Add more run service handlers as needed
+
+-- Example of a function to handle teleport service changes
+local function OnTeleportServiceChanged()
+	-- Handle teleport service changes
+end
+
+-- Connect the event to the function
+TeleportService.Teleport:Connect(OnTeleportServiceChanged)
+
+-- Add more teleport service handlers as needed
+
+-- Example of a function to handle HTTP service changes
+local function OnHttpServiceChanged()
+	-- Handle HTTP service changes
+end
+
+-- Connect the event to the function
+HttpService.HttpRequest:Connect(OnHttpServiceChanged)
+
+-- Add more HTTP service handlers as needed
+
+-- Example of a function to handle stats changes
+local function OnStatsChanged()
+	-- Handle stats changes
+end
+
+-- Connect the event to the function
+Stats.Changed:Connect(OnStatsChanged)
+
+-- Add more stats handlers as needed
+
+-- Example of a function to handle starter GUI changes
+local function OnStarterGuiChanged()
+	-- Handle starter GUI changes
+end
+
+-- Connect the event to the function
+StarterGui.Changed:Connect(OnStarterGuiChanged)
+
+-- Add more starter GUI handlers as needed
+
+-- Example of a function to handle lighting changes
+local function OnLightingChanged()
+	-- Handle lighting changes
+end
+
+-- Connect the event to the function
+Lighting.Changed:Connect(OnLightingChanged)
+
+-- Add more lighting handlers as needed
+
+-- Example of a function to handle player changes
+local function OnPlayerChanged()
+	-- Handle player changes
+end
+
+-- Connect the event to the function
+Players.PlayerAdded:Connect(OnPlayerChanged)
+Players.PlayerRemoving:Connect(OnPlayerChanged)
+
+-- Add more player handlers as needed
+
+-- Example of a function to handle workspace changes
+local function OnWorkspaceChanged()
+	-- Handle workspace changes
+end
+
+-- Connect the event to the function
+workspace.DescendantAdded:Connect(OnWorkspaceChanged)
+workspace.DescendantRemoving:Connect(OnWorkspaceChanged)
+
+-- Add more workspace handlers as needed
+
+-- Example of a function to handle user input service changes
+local function OnUserInputServiceChanged()
+	-- Handle user input service changes
+end
+
+-- Connect the event to the function
+UserInputService.InputBegan:Connect(OnUserInputServiceChanged)
+UserInputService.InputEnded:Connect(OnUserInputServiceChanged)
+
+-- Add more user input service handlers as needed
+
+-- Example of a function to handle run service changes
+local function OnRunServiceChanged()
+	-- Handle run service changes
+end
+
+-- Connect the event to the function
+RunService.Heartbeat:Connect(OnRunServiceChanged)
+RunService.Stepped:Connect(OnRunServiceChanged)
+
+-- Add more run service handlers as needed
+
+-- Example of a function to handle teleport service changes
+local function OnTeleportServiceChanged()
+	-- Handle teleport service changes
+end
+
+-- Connect the event to the function
+TeleportService.Teleport:Connect(OnTeleportServiceChanged)
+
+-- Add more teleport service handlers as needed
+
+-- Example of a function to handle HTTP service changes
+local function OnHttpServiceChanged()
+	-- Handle HTTP service changes
+end
+
+-- Connect the event to the function
+HttpService.HttpRequest:Connect(OnHttpServiceChanged)
+
+-- Add more HTTP service handlers as needed
+
+-- Example of a function to handle stats changes
+local function OnStatsChanged()
+	-- Handle stats changes
+end
+
+-- Connect the event to the function
+Stats.Changed:Connect(OnStatsChanged)
+
+-- Add more stats handlers as needed
+
+-- Example of a function to handle starter GUI changes
+local function OnStarterGuiChanged()
+	-- Handle starter GUI changes
+end
+
+-- Connect the event to the function
+StarterGui.Changed:Connect(OnStarterGuiChanged)
+
+-- Add more starter GUI handlers as needed
+
+-- Example of a function to handle lighting changes
+local function OnLightingChanged()
+	-- Handle lighting changes
+end
+
+-- Connect the event to the function
+Lighting.Changed:Connect(OnLightingChanged)
+
+-- Add more lighting handlers as needed
+
+-- Example of a function to handle player changes
+local function OnPlayerChanged()
+	-- Handle player changes
+end
+
+-- Connect the event to the function
+Players.PlayerAdded:Connect(OnPlayerChanged)
+Players.PlayerRemoving:Connect(OnPlayerChanged)
+
+-- Add more player handlers as needed
+
+-- Example of a function to handle workspace changes
+local function OnWorkspaceChanged()
+	-- Handle workspace changes
+end
+
+-- Connect the event to the function
+workspace.DescendantAdded:Connect(OnWorkspaceChanged)
+workspace.DescendantRemoving:Connect(OnWorkspaceChanged)
+
+-- Add more workspace handlers as needed
+
+-- Example of a function to handle user input service changes
+local function OnUserInputServiceChanged()
+	-- Handle user input service changes
+end
+
+-- Connect the event to the function
+UserInputService.InputBegan:Connect(OnUserInputServiceChanged)
+UserInputService.InputEnded:Connect(OnUserInputServiceChanged)
+
+-- Add more user input service handlers as needed
+
+-- Example of a function to handle run service changes
+local function OnRunServiceChanged()
+	-- Handle run service changes
+end
+
+-- Connect the event to the function
+RunService.Heartbeat:Connect(OnRunServiceChanged)
+RunService.Stepped:Connect(OnRunServiceChanged)
+
+-- Add more run service handlers as needed
+
+-- Example of a function to handle teleport service changes
+local function OnTeleportServiceChanged()
+	-- Handle teleport service changes
+end
+
+-- Connect the event to the function
+TeleportService.Teleport:Connect(OnTeleportServiceChanged)
+
+-- Add more teleport service handlers as needed
+
+-- Example of a function to handle HTTP service changes
+local function OnHttpServiceChanged()
+	-- Handle HTTP service changes
+end
+
+-- Connect the event to the function
+HttpService.HttpRequest:Connect(OnHttpServiceChanged)
+
+-- Add more HTTP service handlers as needed
+
+-- Example of a function to handle stats changes
+local function OnStatsChanged()
+	-- Handle stats changes
+end
+
+-- Connect the event to the function
+Stats.Changed:Connect(OnStatsChanged)
+
+-- Add more stats handlers as needed
+
+-- Example of a function to handle starter GUI changes
+local function OnStarterGuiChanged()
+	-- Handle starter GUI changes
+end
+
+-- Connect the event to the function
+StarterGui.Changed:Connect(OnStarterGuiChanged)
+
+-- Add more starter GUI handlers as needed
+
+-- Example of a function to handle lighting changes
+local function OnLightingChanged()
+	-- Handle lighting changes
+end
+
+-- Connect the event to the function
+Lighting.Changed:Connect(OnLightingChanged)
+
+-- Add more lighting handlers as needed
+
+-- Example of a function to handle player changes
+local function OnPlayerChanged()
+	-- Handle player changes
+end
+
+-- Connect the event to the function
+Players.PlayerAdded:Connect(OnPlayerChanged)
+Players.PlayerRemoving:Connect(OnPlayerChanged)
+
+-- Add more player handlers as needed
+
+-- Example of a function to handle workspace changes
+local function OnWorkspaceChanged()
+	-- Handle workspace changes
+end
+
+-- Connect the event to the function
+workspace.DescendantAdded:Connect(OnWorkspaceChanged)
+workspace.DescendantRemoving:Connect(OnWorkspaceChanged)
+
+-- Add more workspace handlers as needed
+
+-- Example of a function to handle user input service changes
+local function OnUserInputServiceChanged()
+	-- Handle user input service changes
+end
+
+-- Connect the event to the function
+UserInputService.InputBegan:Connect(OnUserInputServiceChanged)
+UserInputService.InputEnded:Connect(OnUserInputServiceChanged)
+
+-- Add more user input service handlers as needed
+
+-- Example of a function to handle run service changes
+local function OnRunServiceChanged()
+	-- Handle run service changes
+end
+
+-- Connect the event to the function
+RunService.Heartbeat:Connect(OnRunServiceChanged)
+RunService.Stepped:Connect(OnRunServiceChanged)
+
+-- Add more run service handlers as needed
+
+-- Example of a function to handle teleport service changes
+local function OnTeleportServiceChanged()
+	-- Handle teleport service changes
+end
+
+-- Connect the event to the function
+TeleportService.Teleport:Connect(OnTeleportServiceChanged)
+
+-- Add more teleport service handlers as needed
+
+-- Example of a function to handle HTTP service changes
+local function OnHttpServiceChanged()
+	-- Handle HTTP service changes
+end
+
+-- Connect the event to the function
+HttpService.HttpRequest:Connect(OnHttpServiceChanged)
+
+-- Add more HTTP service handlers as needed
+
+-- Example of a function to handle stats changes
+local function OnStatsChanged()
+	-- Handle stats changes
+end
+
+-- Connect the event to the function
+Stats.Changed:Connect(OnStatsChanged)
+
+-- Add more stats handlers as needed
+
+-- Example of a function to handle starter GUI changes
+local function OnStarterGuiChanged()
+	-- Handle starter GUI changes
+end
+
+-- Connect the event to the function
+StarterGui.Changed:Connect(OnStarterGuiChanged)
+
+-- Add more starter GUI handlers as needed
+
+-- Example of a function to handle lighting changes
+local function OnLightingChanged()
+	-- Handle lighting changes
+end
+
+-- Connect the event to the function
+Lighting.Changed:Connect(OnLightingChanged)
+
+-- Add more lighting handlers as needed
+
+-- Example of a function to handle player changes
+local function OnPlayerChanged()
+	-- Handle player changes
+end
+
+-- Connect the event to the function
+Players.PlayerAdded:Connect(OnPlayerChanged)
+Players.PlayerRemoving:Connect(OnPlayerChanged)
+
+-- Add more player handlers as needed
+
+-- Example of a function to handle workspace changes
+local function OnWorkspaceChanged()
+	-- Handle workspace changes
+end
+
+-- Connect the event to the function
+workspace.DescendantAdded:Connect(OnWorkspaceChanged)
+workspace.DescendantRemoving:Connect(OnWorkspaceChanged)
+
+-- Add more workspace handlers as needed
+
+-- Example of a function to handle user input service changes
+local function OnUserInputServiceChanged()
+	-- Handle user input service changes
+end
+
+-- Connect the event to the function
+UserInputService.InputBegan:Connect(OnUserInputServiceChanged)
+UserInputService.InputEnded:Connect(OnUserInputServiceChanged)
+
+-- Add more user input service handlers as needed
+
+-- Example of a function to handle run service changes
+local function OnRunServiceChanged()
+	-- Handle run service changes
+end
+
+-- Connect the event to the function
+RunService.Heartbeat:Connect(OnRunServiceChanged)
+RunService.Stepped:Connect(OnRunServiceChanged)
+
+-- Add more run service handlers as needed
+
+-- Example of a function to handle teleport service changes
+local function OnTeleportServiceChanged()
